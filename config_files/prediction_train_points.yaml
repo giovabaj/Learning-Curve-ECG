@@ -1,6 +1,8 @@
 path_data: 'data/prediction/ecg_data.npy'
 path_labels: 'data/prediction/labels.npy'
-output_path: 'results/prediction/'
+path_records: 'data/prediction/records.csv'
+last_ecg_per_patient: True
+output_path: 'results/prediction/train_points/'
 
 lr: 0.01
 patience: 100

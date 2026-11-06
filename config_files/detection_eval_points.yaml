@@ -1,6 +1,8 @@
 path_data: 'data/detection/ecg_data.npy'
 path_labels: 'data/detection/labels.npy'
-output_path: 'results/detection/'
+path_records: 'data/detection/records.csv'
+last_ecg_per_patient: False
+output_path: 'results/detection/eval_points/'
 
 lr: 0.01
 patience: 100
@@ -14,5 +16,5 @@ weight_decay: 0.05
 p_dropout: 0.3
 random_seed: 42
 
-n_samples: 1000
-sizes: [100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900]
+n_samples: null
+sizes: [2000, 5000, 10000, 60000]
