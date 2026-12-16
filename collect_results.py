@@ -1,37 +1,26 @@
 import os
 from os.path import join
-import numpy as np
 import pandas as pd
-
-
-def get_auc(paths):
-    """
-    Load and collect AUC values from multiple .npy files.
-
-    Args:
-        paths (list): List of paths to AUC files.
-
-    Returns:
-        np.ndarray: Transposed array of AUC values (shape: repetitions x sizes).
-    """
-    auc_all = []
-    for path in paths:
-        auc = np.load(path)
-        auc_all.append(auc)
-    return np.array(auc_all).transpose()
+from evaluation import METRIC_NAMES
 
 
 def main():
     """
-    Iterate over detection and prediction tasks, aggregate AUCs, and save them as CSV files.
+    For each task and type of run, reads the metrics file and saves one CSV file per metric with repetitions as rows
+    and sizes as columns (e.g. results/detection/train_points/auc.csv).
     """
     for task in ["detection", "prediction"]:
-        path = f"results/{task}/"  # method 3, sample 2000, 100 repetitions, stable config
-        sizes = np.sort([name for name in os.listdir(path) if os.path.isdir(os.path.join(path, name))])
-        paths = [join(path, size, "auc_test.npy") for size in sizes]
-        auc_all = get_auc(paths, sizes)
-        res = pd.DataFrame(auc_all, columns=sizes)
-        res.to_csv(f"results/{task}/auc_test_all.csv", index=False)
+        for run in ["train_points", "eval_points"]:
+            path = join("results", task, run)
+            path_metrics = join(path, "metrics.csv")
+            if not os.path.exists(path_metrics):
+                print(f"{path_metrics} not found")
+                continue
+            metrics = pd.read_csv(path_metrics)
+            for name in METRIC_NAMES:
+                table = metrics.pivot(index="rep", columns="size", values=name)
+                table.to_csv(join(path, f"{name}.csv"), index=False)
+            print(f"{path}: {metrics.groupby('size').size().to_dict()} repetitions per size")
 
 
 if __name__ == "__main__":

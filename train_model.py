@@ -2,7 +2,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 from torch.optim import Optimizer
-from torch.optim.lr_scheduler import LRScheduler
+from torch.optim.lr_scheduler import _LRScheduler as LRScheduler
 import numpy as np
 from early_stopping import EarlyStopping
 from sklearn.metrics import roc_auc_score
@@ -69,7 +69,7 @@ def validation_single_epoch(model: nn.Module, validation_loader: DataLoader, los
 
 def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: DataLoader, loss: nn.Module,
                 optimizer: Optimizer, device: str, scheduler: LRScheduler = None, num_epochs: int = 50,
-                path_res: str = 'train_out/', patience: int = 5):
+                path_res: str = 'train_out/', patience: int = 5, min_train_auc: float = 0.0):
     """
     Trains a model over multiple epochs with early stopping and optional learning rate scheduling.
     :param model: The model to be trained.
@@ -82,6 +82,9 @@ def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: D
     :param num_epochs: Maximum number of training epochs. Defaults to 50.
     :param path_res: Path to save training results and the best model. Defaults to 'train_out/'.
     :param patience: Number of epochs to wait for improvement before early stopping. Defaults to 5.
+    :param min_train_auc: Early stopping (checkpoint selection and patience) starts at the first epoch with a
+        training AUC of at least this value, so that a model that has not learned the training set yet cannot be
+        selected. If it is never reached, the model of the last epoch is used. Defaults to 0 (always active).
     :return: The trained model with the best validation performance (nn.Module).
     """
     model.to(device)
@@ -93,12 +96,17 @@ def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: D
 
     path_checkpoints = join(path_res, 'checkpoint.pt')
     early_stopper = EarlyStopping(patience=patience, verbose=True, path=path_checkpoints)
+    early_stopping_active = False
     for i in range(0, num_epochs):
         model.train()
         train_losses[i], train_auc[i] = train_single_epoch(model, train_loader, loss, optimizer, device)
         validation_losses[i], validation_auc[i] = validation_single_epoch(model, validation_loader, loss, device)
         print(f"Epoch {i + 1} completed. Training auc: {train_auc[i]}, Validation auc: {validation_auc[i]}")
-        early_stopper(-validation_auc[i], model)
+        if not early_stopping_active and train_auc[i] >= min_train_auc:
+            early_stopping_active = True
+            print(f"Training AUC >= {min_train_auc}: early stopping active")
+        if early_stopping_active:
+            early_stopper(-validation_auc[i], model)
         if validation_auc[i] > 0.9 and early_stopper.patience > 50:
             print("Patience set to 50")
             early_stopper.patience = 50
@@ -109,6 +117,9 @@ def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: D
             scheduler.step()
             print(optimizer.param_groups[0]["lr"])
 
+    if not early_stopping_active:  # the training AUC never reached min_train_auc: keep the last epoch
+        print(f"Training AUC never reached {min_train_auc}: using the model of the last epoch")
+        torch.save(model.state_dict(), path_checkpoints)
     model.load_state_dict(torch.load(path_checkpoints))
     torch.save(model.state_dict(), join(path_res, "best_model.pt"))
     np.save(join(path_res, "train_losses"), train_losses)

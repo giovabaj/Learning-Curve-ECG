@@ -6,8 +6,9 @@ output_path: 'results/detection/eval_points/'
 
 lr: 0.01
 patience: 100
+min_train_auc: 0.9  # early stopping starts once the training AUC reaches this value
 n_epochs: 1000
-n_reps: 100
+n_reps: 10
 val_frac: 0.3
 augment: True
 std_augm: 0.0002
@@ -17,4 +18,4 @@ p_dropout: 0.3
 random_seed: 42
 
 n_samples: null
-sizes: [2000, 5000, 10000, 60000]
+sizes: [2000, 2900, 4200, 6000, 8600, 12400, 17900, 25800, 37100, 53500]

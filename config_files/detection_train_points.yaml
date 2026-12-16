@@ -6,6 +6,7 @@ output_path: 'results/detection/train_points/'
 
 lr: 0.01
 patience: 100
+min_train_auc: 0.9  # early stopping starts once the training AUC reaches this value
 n_epochs: 1000
 n_reps: 100
 val_frac: 0.3
