@@ -1,4 +1,5 @@
 import numpy as np
+import statsmodels.api as sm
 from sklearn.metrics import roc_auc_score, brier_score_loss
 from calzone.metrics import lowess_regression_analysis, cox_regression_analysis
 
@@ -23,7 +24,11 @@ def test_metrics(labels, predictions):
     ici, _, _ = lowess_regression_analysis(labels, probabilities, class_to_calculate=1)
     try:
         cox_slope, _, _, _ = cox_regression_analysis(labels, probabilities, class_to_calculate=1)
-        _, cox_intercept, _, _ = cox_regression_analysis(labels, probabilities, class_to_calculate=1, fix_slope=True)
+        # intercept with the slope fixed to 1: the logit of the predictions is the offset of the regression. It gives the
+        # result of cox_regression_analysis with fix_slope=True, which does not work with recent versions of statsmodels
+        clipped = np.clip(predictions, 1e-7, 1 - 1e-7)
+        cox_intercept = sm.GLM(labels, np.ones(len(labels)), family=sm.families.Binomial(),
+                               offset=np.log(clipped / (1 - clipped))).fit().params[0]
     except Exception as error:
         print(f"Cox regression failed: {error}")
         cox_slope, cox_intercept = np.nan, np.nan

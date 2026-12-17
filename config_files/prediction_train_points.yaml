@@ -4,7 +4,7 @@ path_records: 'data/prediction/records.csv'
 last_ecg_per_patient: True
 output_path: 'results/prediction/train_points/'
 
-lr: 0.01
+lr: 0.001
 patience: 100
 patience_rules: {0.65: 50, 0.70: 30, 0.76: 15, 0.81: 10}  # validation AUC: patience used once it is exceeded
 min_train_auc: 0.7  # early stopping starts once the training AUC reaches this value
@@ -13,8 +13,8 @@ n_reps: 50
 val_frac: 0.3
 augment: True
 std_augm: 0.0002
-batch_size: 32
-weight_decay: 0.05
+batch_size: 128
+weight_decay: 0.02
 p_dropout: 0.3
 random_seed: 42
 
