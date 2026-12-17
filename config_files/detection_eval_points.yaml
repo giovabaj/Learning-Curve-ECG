@@ -1,7 +1,7 @@
 path_data: 'data/detection/ecg_data.npy'
 path_labels: 'data/detection/labels.npy'
 path_records: 'data/detection/records.csv'
-last_ecg_per_patient: False
+last_ecg_per_patient: True
 output_path: 'results/detection/eval_points/'
 
 lr: 0.01

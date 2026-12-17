@@ -1,7 +1,7 @@
 path_data: 'data/prediction/ecg_data.npy'
 path_labels: 'data/prediction/labels.npy'
 path_records: 'data/prediction/records.csv'
-last_ecg_per_patient: False
+last_ecg_per_patient: True
 output_path: 'results/prediction/eval_points/'
 
 lr: 0.001
@@ -19,4 +19,4 @@ p_dropout: 0.3
 random_seed: 42
 
 n_samples: null
-sizes: [10000, 13900, 19500, 27100, 37900, 52800, 73700, 102800, 143400, 200000]
+sizes: [10000, 12600, 15900, 20000, 25200, 31700, 40000, 50400, 63500, 80000]

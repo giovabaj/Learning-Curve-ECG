@@ -3,12 +3,14 @@ Runs all the experiments of a task, one config file after the other.
 
 Example: python run_experiments.py --task prediction --smoke_test   (short test, to be run first)
          python run_experiments.py --task prediction                (full runs; if stopped, the same command resumes them)
+         python run_experiments.py --task prediction --stop_at "2026-12-18 07:30"   (stops at the given time)
 """
 import argparse
 import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from os.path import join
 
 import yaml
@@ -27,10 +29,12 @@ CONFIGS = {
 SMOKE_SETTINGS = {"n_reps": 1, "n_epochs": 2, "patience": 1}
 
 
-def run(config_path):
-    """Runs train_learning_curve.py with the given config file and stops if the run fails."""
+def run(config_path, stop_at=None):
+    """Runs train_learning_curve.py with the given config file and stops if the run fails. At the time stop_at (datetime)
+    the run is interrupted: the repetition in progress is lost, those already finished are kept."""
     print(f"=== {config_path} ===", flush=True)
-    subprocess.run([sys.executable, "train_learning_curve.py", "--config_path", config_path], check=True)
+    subprocess.run([sys.executable, "train_learning_curve.py", "--config_path", config_path], check=True,
+                   timeout=None if stop_at is None else max((stop_at - datetime.now()).total_seconds(), 0))
 
 
 def smoke_test(task):
@@ -56,12 +60,18 @@ def main():
     parser = argparse.ArgumentParser(description='Experiments of a task')
     parser.add_argument('--task', choices=list(CONFIGS), required=True)
     parser.add_argument('--smoke_test', action='store_true', help='Run only a short test of the extreme sizes')
+    parser.add_argument('--stop_at', type=datetime.fromisoformat, help='Time to stop the runs, as "YYYY-MM-DD HH:MM"')
     args = parser.parse_args()
+    if args.stop_at and args.stop_at <= datetime.now():
+        parser.error("--stop_at is in the past")
     if args.smoke_test:
         smoke_test(args.task)
     else:
-        for config_path in CONFIGS[args.task]:
-            run(config_path)
+        try:
+            for config_path in CONFIGS[args.task]:
+                run(config_path, args.stop_at)
+        except subprocess.TimeoutExpired:
+            print(f"Stopped at {datetime.now():%Y-%m-%d %H:%M}. Run the command again to resume.")
 
 
 if __name__ == "__main__":

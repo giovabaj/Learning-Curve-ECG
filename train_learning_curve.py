@@ -142,8 +142,8 @@ def main():
             # Define data loaders for training and testing data in this repetition
             train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=config["batch_size"], shuffle=True,
                                                        drop_last=True)
-            val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=1024, shuffle=False)
-            test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=1024, shuffle=False)
+            val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=512, shuffle=False)
+            test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=512, shuffle=False)
             # Initialize model
             model = GoodfellowNet(in_channels=X_train.shape[1], len_input=X_train.shape[2], p_dropout=config["p_dropout"])
             wp = 0.5
