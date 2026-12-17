@@ -1,0 +1,9 @@
+path_original_data: 'data/detection/original_data'  # folder with the Challenge 2021 data
+path_ptbxl: 'data/detection/ptbxl_database.csv'  # PTB-XL v1.0.1 metadata, contains the patient_id of each record
+output_path: 'data/detection'
+
+datasets: ['chapman_shaoxing', 'ningbo', 'ptb-xl']  # sources with known patient of each record
+ecg_time: 10  # duration in seconds of the ECGs to keep
+freq_resampling: 128  # Hz
+low_cut: 0.67  # low frequency of the passband filter, in Hz
+high_cut: 50  # high frequency of the passband filter, in Hz

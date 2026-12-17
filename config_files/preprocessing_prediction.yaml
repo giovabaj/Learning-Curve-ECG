@@ -1,0 +1,10 @@
+path_df: 'path/to/dataframe.csv'  # csv with one row per ECG
+path_signals: 'path/to/signals'  # folder with one .npy file per ECG, named by exam id
+output_path: 'data/prediction'
+
+n_samples: null  # number of ECGs to extract, stratified by label and grouped by patient (null: all)
+min_fup_days: 1825  # no-AF ECGs with a shorter follow-up are removed
+freq_resampling: 250  # Hz
+low_cut: 0.67  # low frequency of the passband filter, in Hz
+high_cut: 100  # high frequency of the passband filter, in Hz
+random_seed: 42
