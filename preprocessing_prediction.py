@@ -70,7 +70,7 @@ def main():
     - ecg_data.npy: signals in the form (n. of ECGs x 12 x time points)
     - labels.npy: AF label of each ECG
     - records.csv: description of each row, with the patient (pat_id) and the follow-up time in days (fup_days).
-      The follow-up of a patient ends on the same date for all the ECGs, so the last ECG has the shortest fup_days
+      The follow-up of a patient ends on the same date for all the ECGs, so the first ECG has the longest fup_days
     - preprocessing_config.yaml: config used to create the dataset
     - preprocessing_log.txt: ECGs excluded at each step
     """

@@ -77,16 +77,16 @@ def main():
     rows = np.arange(len(labels))  # row of each ECG in the records file
     groups = records["pat_id"].to_numpy()
     print(f"Dataset: {len(rows)} ECGs from {len(np.unique(groups))} patients")
-    # keep the last ECG of each patient (the last row for equal values): the one with the latest recording date or,
-    # if the records file has no dates, with the shortest follow-up time
-    if config.get("last_ecg_per_patient", False):
+    # keep the first ECG of each patient (the first row for equal values): the one with the earliest recording date or,
+    # if the records file has no dates, with the longest follow-up time
+    if config.get("first_ecg_per_patient", False):
         if "recording_date" in records:
             order = pd.to_datetime(records["recording_date"])
         else:
             order = -records["fup_days"]
-        order = order.sort_values(kind="stable", na_position="first")
-        rows = np.sort(order.index.to_series().groupby(records["pat_id"]).last().to_numpy())
-        print(f"Last ECG per patient: {len(rows)} ECGs")
+        order = order.sort_values(kind="stable", na_position="last")
+        rows = np.sort(order.index.to_series().groupby(records["pat_id"]).first().to_numpy())
+        print(f"First ECG per patient: {len(rows)} ECGs")
     # get random sample of the required size (the whole dataset if n_samples is null), stratified by label and
     # grouped by patient. If n_samples is a list, each sample is drawn from the previous one (e.g. [1000, 500] gives
     # 500 ECGs drawn from the same 1000 ECGs obtained with n_samples: 1000)
