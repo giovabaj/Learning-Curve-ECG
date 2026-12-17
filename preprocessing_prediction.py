@@ -4,6 +4,7 @@ import os
 from os.path import join
 from multiprocessing import Pool
 import argparse
+from datetime import datetime
 
 import yaml
 from scipy.signal import resample
@@ -39,6 +40,30 @@ def save_signals(path, ecg_data, dtype, batch=1000):
     out.flush()
 
 
+class ExclusionLog:
+    """Prints the messages of the extraction and saves them in a text file, with the ECGs removed at each step."""
+    def __init__(self, path):
+        self.path = path
+        open(path, 'w').close()  # start a new log
+
+    def write(self, message):
+        print(message, flush=True)
+        with open(self.path, 'a') as file:
+            file.write(message + '\n')
+
+    def count(self, name, df):
+        """Writes the number of ECGs (total, AF and no-AF) and patients in df."""
+        n_af = int((df["FA"] == 1).sum())
+        self.write(f"{name}: {len(df)} ECGs (AF {n_af}, no-AF {len(df) - n_af}), {df[PATIENT_COL].nunique()} patients")
+
+    def exclude(self, df, mask, reason):
+        """Removes from df the ECGs selected by mask and writes the ECGs removed and left."""
+        self.count(f"\nExcluded - {reason}", df[mask])
+        df = df[~mask]
+        self.count("   left", df)
+        return df
+
+
 def main():
     """
     Extracts the ECGs of the prediction task and saves them in the format read by train_all.py:
@@ -47,6 +72,7 @@ def main():
     - records.csv: description of each row, with the patient (pat_id) and the follow-up time in days (fup_days).
       The follow-up of a patient ends on the same date for all the ECGs, so the last ECG has the shortest fup_days
     - preprocessing_config.yaml: config used to create the dataset
+    - preprocessing_log.txt: ECGs excluded at each step
     """
     # parsing arguments:
     parser = argparse.ArgumentParser(description='ECG - make dataset')
@@ -59,25 +85,31 @@ def main():
     n_samples = config["n_samples"]
     out_path = config["output_path"]
 
+    os.makedirs(out_path, exist_ok=True)
+    log = ExclusionLog(join(out_path, 'preprocessing_log.txt'))
+    log.write(f"Started: {datetime.now():%Y-%m-%d %H:%M:%S}\nDataframe: {config['path_df']}")
+
     # Importing dataframe
     df = pd.read_csv(config["path_df"], encoding="iso-8859-1", low_memory=False)
-    print("dataframe loaded")
-    df = df.drop(df[(df["FA"] == 0) & (df["duration"] < config["min_fup_days"])].index, axis=0)  # Drop no-AF ECGs with short FUP
-    same_day = df["duration"] == 0  # ECGs recorded on the day of the AF diagnosis: AF may be already present
-    print(f"   removing {same_day.sum()} ECGs recorded on the same day as the AF diagnosis (duration = 0)")
-    df = df[~same_day]
-    missing = df[PATIENT_COL].isna()
-    print(f"   removing {missing.sum()} exams without patient identifier")
-    df = df[~missing].reset_index(drop=True)
+    log.count("Initial dataframe", df)
+    for name, mask in (("negative", df["duration"] < 0), ("equal to 0", df["duration"] == 0),
+                       ("between 0 and 1", (df["duration"] > 0) & (df["duration"] < 1)),
+                       ("missing", df["duration"].isna())):
+        log.count(f"   duration {name}", df[mask])
+
+    # Exclusions, applied one after the other
+    df = log.exclude(df, (df["FA"] == 0) & (df["duration"] < config["min_fup_days"]),
+                     f"no-AF ECGs with follow-up < {config['min_fup_days']} days")
+    df = log.exclude(df, df["duration"] == 0, "ECGs recorded on the day of the AF diagnosis (duration = 0)")
+    df = log.exclude(df, df[PATIENT_COL].isna(), "ECGs without patient identifier").reset_index(drop=True)
     df[PATIENT_COL] = df[PATIENT_COL].astype(int)
 
-    print("   checking if all exams are present")
+    print("\nChecking if all exams are present")
     df["filename"] = [join(config["path_signals"], str(exam) + '.npy') for exam in df["ExamID"].astype(int)]
     with Pool(10) as pool:
         # list of booleans corresponding to whether each file is in path or not
         selector = np.array(pool.map(os.path.isfile, df["filename"]), dtype=bool)
-    print(f"   {selector.sum()} exams out of {len(df)} are present")
-    df = df[selector].reset_index(drop=True)
+    df = log.exclude(df, ~selector, "ECGs without signal file").reset_index(drop=True)
 
     # Randomly sample the required number of exams, stratified by label and grouped by patient: all the exams of a
     # patient are either selected or discarded
@@ -87,14 +119,14 @@ def main():
         rng = np.random.default_rng(config["random_seed"])
         sample, _ = stratified_group_split(df["FA"].to_numpy(), df[PATIENT_COL].to_numpy(), n_samples, rng)
         df = df.iloc[sample].reset_index(drop=True)
-    print(f"   Selected {len(df)} exams from {df[PATIENT_COL].nunique()} patients, AF frac: {df['FA'].mean():.4f}")
+    log.count("\nSelected", df)
+    log.write(f"AF fraction: {df['FA'].mean():.4f}")
 
     print("   Loading, resampling and filtering the signals")
     ecg_data = load_signals(df["filename"], config)
 
     # Save ECGs, labels and the description of each row
     print(f'   Saving data to {out_path}')
-    os.makedirs(out_path, exist_ok=True)
     save_signals(join(out_path, 'ecg_data.npy'), ecg_data, config["save_dtype"])
     np.save(join(out_path, 'labels'), df["FA"].to_numpy(dtype=float))
     records = pd.DataFrame({'exam_id': df["ExamID"].astype(int), 'label': df["FA"].astype(int),
@@ -102,6 +134,7 @@ def main():
     records.to_csv(join(out_path, 'records.csv'), index=False)
     with open(join(out_path, 'preprocessing_config.yaml'), 'w') as file:
         yaml.safe_dump(config, file, sort_keys=False)
+    log.write(f"Dataset saved in {out_path}: {datetime.now():%Y-%m-%d %H:%M:%S}")
 
 
 if __name__ == "__main__":
