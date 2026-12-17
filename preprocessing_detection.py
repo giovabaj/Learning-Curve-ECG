@@ -1,6 +1,8 @@
 import os
 from os.path import join
+import argparse
 import hashlib
+import yaml
 from tqdm import tqdm
 from joblib import Parallel, delayed
 import numpy as np
@@ -10,15 +12,12 @@ from scipy.signal import resample
 from utils import filter_ecgs
 
 
-root_path = 'data/detection/original_data'  # Path to the folder with the data
-ptbxl_path = 'data/detection/ptbxl_database.csv'  # PTB-XL v1.0.1 metadata, contains the patient_id of each record
 AF_CODE = 164889003  # SNOMED CT code of atrial fibrillation
 AFL_CODE = 164890007  # SNOMED CT code of atrial flutter
 ONE_RECORD_PER_PATIENT = ['chapman_shaoxing', 'ningbo']  # sources where each record belongs to a different patient
-DATASETS = ['chapman_shaoxing', 'ningbo', 'ptb-xl']  # sources with known patient of each record
 
 
-def read_paths():
+def read_paths(root_path):
     """
     Constructs full paths to all ECG recordings with a header file in the folders listed in the main 'RECORDS' file.
     Returns a list of complete paths to individual ECG recordings (without file extension).
@@ -69,7 +68,7 @@ def get_metadata(path):
     }
 
 
-def get_patient_info(df):
+def get_patient_info(df, ptbxl_path):
     """
     Assigns a patient identifier to each record: the PTB-XL patient_id for PTB-XL records, the record itself for
     sources with one record per patient, and NaN for sources without patient information. The recording date is
@@ -89,15 +88,15 @@ def get_patient_info(df):
     return info
 
 
-def get_information(name='information_file.csv'):
+def get_information(root_path, ptbxl_path, name='information_file.csv'):
     """
     Constructs metadata for all ECG records and saves it as a CSV.
     Returns the metadata DataFrame.
     """
-    paths = read_paths()
+    paths = read_paths(root_path)
     rows = Parallel(n_jobs=-1)(delayed(get_metadata)(path) for path in tqdm(paths))
     df = pd.DataFrame(rows)
-    df[['pat_id', 'recording_date']] = get_patient_info(df)
+    df[['pat_id', 'recording_date']] = get_patient_info(df, ptbxl_path)
     df.to_csv(join(root_path, name), index=False)
     return df
 
@@ -113,20 +112,17 @@ def load_signal(path, lead_index, gain, baseline, n_points_resample):
     return resample(signal, n_points_resample).astype('float32'), signal_md5
 
 
-def get_data(df,
-             target_fs=128,
-             ecg_time=10,
-             ):
+def get_data(df, config):
     """
     Loads and resamples ECG signals and saves them as .npy files, with labels and a CSV describing each row.
 
     Parameters:
     - df: metadata DataFrame
-    - target_fs: target sampling frequency after resampling
-    - ecg_time: duration in seconds of the ECGs to keep
+    - config: preprocessing config, saved with the dataset as preprocessing_config.yaml
     """
+    target_fs, ecg_time = config['freq_resampling'], config['ecg_time']
     # Keep only ECGs with the required length from the selected sources
-    df = df[(df['time'] == ecg_time) & df['dataset_name'].isin(DATASETS)].reset_index(drop=True)
+    df = df[(df['time'] == ecg_time) & df['dataset_name'].isin(config['datasets'])].reset_index(drop=True)
     df['label'] = ((df['AF'] == 1) | (df['AFL'] == 1)).astype(int)  # AF or AFL as positive class
 
     # Get ECG data
@@ -143,16 +139,19 @@ def get_data(df,
     ecg_data = ecg_data[unique.to_numpy()]
 
     # Filter signals
-    ecg_data = filter_ecgs(ecg_data, low_cut=0.67, high_cut=50, fs=target_fs, order=1)
+    ecg_data = filter_ecgs(ecg_data, low_cut=config['low_cut'], high_cut=config['high_cut'], fs=target_fs, order=1)
 
     # Save data, labels and the description of each row
     print('Saving data...')
     print(ecg_data.shape)
-    out_path = os.path.dirname(root_path)
+    out_path = config['output_path']
+    os.makedirs(out_path, exist_ok=True)
     np.save(join(out_path, 'ecg_data'), ecg_data)
     np.save(join(out_path, 'labels'), df['label'].to_numpy(dtype=float))
     df[['dataset_name', 'record_name', 'label', 'AF', 'AFL', 'pat_id', 'recording_date']].to_csv(
         join(out_path, 'records.csv'), index=False)
+    with open(join(out_path, 'preprocessing_config.yaml'), 'w') as file:
+        yaml.safe_dump(config, file, sort_keys=False)
 
 
 def main():
@@ -161,8 +160,14 @@ def main():
     1. Generate metadata.
     2. Load and process ECG data.
     """
-    df_info = get_information()
-    get_data(df_info)
+    parser = argparse.ArgumentParser(description='ECG - make detection dataset')
+    parser.add_argument('--config_path', type=str, required=True, help='Path to the config file')
+    args = parser.parse_args()
+    with open(args.config_path, 'r') as file:
+        config = yaml.safe_load(file)
+
+    df_info = get_information(config['path_original_data'], config['path_ptbxl'])
+    get_data(df_info, config)
 
 
 if __name__ == "__main__":

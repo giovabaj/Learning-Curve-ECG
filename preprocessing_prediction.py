@@ -5,63 +5,88 @@ from os.path import join
 from multiprocessing import Pool
 import argparse
 
+import yaml
 from scipy.signal import resample
-from utils import filter_ecgs
+from utils import filter_ecgs, stratified_group_split
+
+
+PATIENT_COL = 'KEY_ANAGRAFE'  # column of the dataframe with the patient identifier
 
 
 def main():
+    """
+    Extracts the ECGs of the prediction task and saves them in the format read by train_all.py:
+    - ecg_data.npy: signals in the form (n. of ECGs x 12 x time points)
+    - labels.npy: AF label of each ECG
+    - records.csv: description of each row, with the patient (pat_id) and the follow-up time in days (fup_days).
+      The follow-up of a patient ends on the same date for all the ECGs, so the last ECG has the shortest fup_days
+    - preprocessing_config.yaml: config used to create the dataset
+    """
     # parsing arguments:
     parser = argparse.ArgumentParser(description='ECG - make dataset')
-    parser.add_argument('--n_samples', type=int, help='Number of samples to extract')
-    parser.add_argument('--path_df', type=str, help='Path to the csv dataframe')
-    parser.add_argument('--path_signals', type=str, help='Path to signals')
-    parser.add_argument('--freq_resampling', type=int, default=250, help='Resampling frequency')
-    parser.add_argument('--out_path', type=str, default='data/prediction', help='Output path')
+    parser.add_argument('--config_path', type=str, required=True, help='Path to the config file')
     args = parser.parse_args()
-    n_samples = args.n_samples
-    freq_resample = args.freq_resampling
-    random_seed = 42
+
+    # Load the config file
+    with open(args.config_path, "r") as file:
+        config = yaml.safe_load(file)
+    n_samples = config["n_samples"]
+    freq_resample = config["freq_resampling"]
+    out_path = config["output_path"]
 
     # Importing dataframe
-    df = pd.read_csv(args.path_df, encoding="iso-8859-1", low_memory=False)
-    df = df.drop(df[(df["FA"] == 0) & (df["duration"] < 1825)].index, axis=0)  # Drop no-AF patients with FUP < 5 years
-    df = df.sample(int(1.2*n_samples), random_state=random_seed)  # Randomly sample patients
+    df = pd.read_csv(config["path_df"], encoding="iso-8859-1", low_memory=False)
     print("dataframe loaded")
+    df = df.drop(df[(df["FA"] == 0) & (df["duration"] < config["min_fup_days"])].index, axis=0)  # Drop no-AF ECGs with short FUP
+    same_day = df["duration"] == 0  # ECGs recorded on the day of the AF diagnosis: AF may be already present
+    print(f"   removing {same_day.sum()} ECGs recorded on the same day as the AF diagnosis (duration = 0)")
+    df = df[~same_day]
+    missing = df[PATIENT_COL].isna()
+    print(f"   removing {missing.sum()} exams without patient identifier")
+    df = df[~missing].reset_index(drop=True)
+    df[PATIENT_COL] = df[PATIENT_COL].astype(int)
+
     print("   checking if all exams are present")
-    exams = df["ExamID"].values.astype(int)
-    labels = df["FA"].values
-    filenames = np.array([join(args.path_signals, str(indx) + '.npy') for indx in exams])
-    ncores = 10  # number of cores, e.g. 8
-    pool = Pool(ncores)
-    # create a list of booleans corresponding to whether each file is in path or not.
-    selector = np.array(pool.map(os.path.isfile, filenames))
-    exams_exist = exams[selector]
-    filenames_exist = filenames[selector]
-    labels = labels[selector]
-    print(f"   {len(exams_exist)} exams out of {len(exams)} are present")
-    print(f"   Selecting only {n_samples} of them")
-    exams_exist = exams_exist[:n_samples]  # select only the required number of exams
-    filenames_exist = filenames_exist[:n_samples]  # select only the required number of exams
-    labels = labels[:n_samples]
+    df["filename"] = [join(config["path_signals"], str(exam) + '.npy') for exam in df["ExamID"].astype(int)]
+    with Pool(10) as pool:
+        # list of booleans corresponding to whether each file is in path or not
+        selector = np.array(pool.map(os.path.isfile, df["filename"]), dtype=bool)
+    print(f"   {selector.sum()} exams out of {len(df)} are present")
+    df = df[selector].reset_index(drop=True)
+
+    # Randomly sample the required number of exams, stratified by label and grouped by patient: all the exams of a
+    # patient are either selected or discarded
+    if n_samples is not None:
+        if n_samples > len(df):
+            raise ValueError(f"{n_samples} exams required, but only {len(df)} are available")
+        rng = np.random.default_rng(config["random_seed"])
+        sample, _ = stratified_group_split(df["FA"].to_numpy(), df[PATIENT_COL].to_numpy(), n_samples, rng)
+        df = df.iloc[sample].reset_index(drop=True)
+    print(f"   Selected {len(df)} exams from {df[PATIENT_COL].nunique()} patients, AF frac: {df['FA'].mean():.4f}")
 
     # Resample the signal to the required frequency
     n_points_resample = 10 * freq_resample  # number of time points after resampling
-    ecg_data = np.empty([len(exams_exist), 12, n_points_resample], dtype='float32')
+    ecg_data = np.empty([len(df), 12, n_points_resample], dtype='float32')
     print("   Start")
-    for i, filename in enumerate(filenames_exist):
+    for i, filename in enumerate(df["filename"]):
         if i % 100 == 0:
             print(f'\r   Processing file number {i + 1}', end='\r')
-        d = np.load(filename).astype('float32').swapaxes(0, 1)  # [:1, :]  # keeping only first channel
+        d = np.load(filename).astype('float32').swapaxes(0, 1)
         ecg_data[i, :, :] = resample(d, n_points_resample, axis=1).astype('float32')
     # Filtering the signal
     print("\n   filtering the signal")
-    ecg_data = filter_ecgs(ecg_data, fs=freq_resample, low_cut=0.67, high_cut=100)
+    ecg_data = filter_ecgs(ecg_data, fs=freq_resample, low_cut=config["low_cut"], high_cut=config["high_cut"])
 
-    # saving ECG matrix
-    filename = join(args.out_path, f'data_{n_samples}_{freq_resample}hz')
-    print(f'   Saving ECGs to {filename}')
-    os.makedirs(args.out_path, exist_ok=True)
-    np.savez_compressed(filename, ecg_data, labels, exams_exist)
+    # Save ECGs, labels and the description of each row
+    print(f'   Saving data to {out_path}')
+    os.makedirs(out_path, exist_ok=True)
+    np.save(join(out_path, 'ecg_data'), ecg_data)
+    np.save(join(out_path, 'labels'), df["FA"].to_numpy(dtype=float))
+    records = pd.DataFrame({'exam_id': df["ExamID"].astype(int), 'label': df["FA"].astype(int),
+                            'pat_id': df[PATIENT_COL], 'fup_days': df["duration"]})
+    records.to_csv(join(out_path, 'records.csv'), index=False)
+    with open(join(out_path, 'preprocessing_config.yaml'), 'w') as file:
+        yaml.safe_dump(config, file, sort_keys=False)
 
 
 if __name__ == "__main__":

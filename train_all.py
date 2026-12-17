@@ -20,6 +20,24 @@ from train_model import train_model, model_predictions
 from utils import stratified_group_split
 
 
+def save_preprocessing_config(path_data, output_path, resuming):
+    """Copies the preprocessing config saved next to the dataset to the results dir. If the run is resumed, it checks
+    instead that the dataset was created with the same preprocessing config as the repetitions already done."""
+    name = "preprocessing_config.yaml"
+    path_dataset, path_saved = join(os.path.dirname(path_data), name), join(output_path, name)
+    if resuming and os.path.exists(path_saved):
+        assert os.path.exists(path_dataset), f"{path_dataset} not found, but {path_saved} exists"
+        with open(path_dataset, "r") as file_dataset, open(path_saved, "r") as file_saved:
+            assert yaml.safe_load(file_dataset) == yaml.safe_load(file_saved), \
+                f"{path_dataset} differs from {path_saved}: the dataset has changed since the run was started"
+    elif resuming:
+        print(f"WARNING: {path_saved} not found, cannot check that the dataset is the one used so far")
+    elif os.path.exists(path_dataset):
+        shutil.copy(path_dataset, path_saved)
+    else:
+        print(f"WARNING: {path_dataset} not found, the preprocessing config is not saved with the results")
+
+
 def main():
     parser = ArgumentParser()
     parser.add_argument("--config_path", help="Path to the config file", type=str)
@@ -39,6 +57,7 @@ def main():
         done = set(pd.read_csv(path_metrics)[["size", "rep"]].itertuples(index=False, name=None))
         print(f"{len(done)} repetitions already done")
     shutil.copy(args.config_path, path_config)  # Save config file to the results dir
+    save_preprocessing_config(config["path_data"], config["output_path"], resuming=len(done) > 0)
 
     # Setting the computation device and the seed of the starting sample
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -58,10 +77,15 @@ def main():
     rows = np.arange(len(labels))  # row of each ECG in the records file
     groups = records["pat_id"].to_numpy()
     print(f"Dataset: {len(rows)} ECGs from {len(np.unique(groups))} patients")
-    # keep the last ECG of each patient by recording date (the last row for equal dates)
+    # keep the last ECG of each patient (the last row for equal values): the one with the latest recording date or,
+    # if the records file has no dates, with the shortest follow-up time
     if config.get("last_ecg_per_patient", False):
-        dates = pd.to_datetime(records["recording_date"])
-        rows = np.sort(dates.sort_values(kind="stable").index.to_series().groupby(records["pat_id"]).last().to_numpy())
+        if "recording_date" in records:
+            order = pd.to_datetime(records["recording_date"])
+        else:
+            order = -records["fup_days"]
+        order = order.sort_values(kind="stable", na_position="first")
+        rows = np.sort(order.index.to_series().groupby(records["pat_id"]).last().to_numpy())
         print(f"Last ECG per patient: {len(rows)} ECGs")
     # get random sample of the required size (the whole dataset if n_samples is null), stratified by label and
     # grouped by patient. If n_samples is a list, each sample is drawn from the previous one (e.g. [1000, 500] gives
