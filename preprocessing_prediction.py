@@ -66,7 +66,7 @@ class ExclusionLog:
 
 def main():
     """
-    Extracts the ECGs of the prediction task and saves them in the format read by train_all.py:
+    Extracts the ECGs of the prediction task and saves them in the format read by train_learning_curve.py:
     - ecg_data.npy: signals in the form (n. of ECGs x 12 x time points)
     - labels.npy: AF label of each ECG
     - records.csv: description of each row, with the patient (pat_id) and the follow-up time in days (fup_days).
