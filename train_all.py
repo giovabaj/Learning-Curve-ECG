@@ -97,6 +97,8 @@ def main():
         print(f"Sample: {len(rows)} ECGs from {len(np.unique(groups[rows]))} patients")
     data_sample, labels_sample, groups_sample = data[rows], labels[rows], groups[rows]
 
+    assert max(config["sizes"]) < len(rows), f"size {max(config['sizes'])} required, but only {len(rows)} ECGs available"
+
     start_total = time.time()
     for i_size, size in enumerate(config["sizes"]):  # Loop over sizes
         print(f"--- {size} ---")

@@ -13,6 +13,32 @@ from utils import filter_ecgs, stratified_group_split
 PATIENT_COL = 'KEY_ANAGRAFE'  # column of the dataframe with the patient identifier
 
 
+def load_signals(filenames, config):
+    """
+    Loads the 10 s ECGs in filenames, converts them to mV, resamples and filters them.
+    Returns a float32 array in the form (n. of ECGs x 12 x time points).
+    """
+    n_points_resample = 10 * config["freq_resampling"]  # number of time points after resampling
+    ecg_data = np.empty([len(filenames), 12, n_points_resample], dtype='float32')
+    for i, filename in enumerate(filenames):
+        if i % 100 == 0:
+            print(f'\r   Processing file number {i + 1}', end='\r')
+        d = np.load(filename).astype('float32').swapaxes(0, 1) * config["signal_scale"]  # signal in mV
+        ecg_data[i, :, :] = resample(d, n_points_resample, axis=1).astype('float32')
+    print()
+    return filter_ecgs(ecg_data, fs=config["freq_resampling"], low_cut=config["low_cut"], high_cut=config["high_cut"])
+
+
+def save_signals(path, ecg_data, dtype, batch=1000):
+    """Saves the ECGs as a npy file of the given type, in batches to avoid a second copy of the data in memory."""
+    out = np.lib.format.open_memmap(path, mode='w+', dtype=dtype, shape=ecg_data.shape)
+    for i in range(0, len(ecg_data), batch):
+        out[i:i + batch] = ecg_data[i:i + batch]
+        if not np.isfinite(out[i:i + batch]).all():
+            raise ValueError(f"ECGs {i}-{i + batch} have NaN values or values too large for {dtype}")
+    out.flush()
+
+
 def main():
     """
     Extracts the ECGs of the prediction task and saves them in the format read by train_all.py:
@@ -31,7 +57,6 @@ def main():
     with open(args.config_path, "r") as file:
         config = yaml.safe_load(file)
     n_samples = config["n_samples"]
-    freq_resample = config["freq_resampling"]
     out_path = config["output_path"]
 
     # Importing dataframe
@@ -64,23 +89,13 @@ def main():
         df = df.iloc[sample].reset_index(drop=True)
     print(f"   Selected {len(df)} exams from {df[PATIENT_COL].nunique()} patients, AF frac: {df['FA'].mean():.4f}")
 
-    # Resample the signal to the required frequency
-    n_points_resample = 10 * freq_resample  # number of time points after resampling
-    ecg_data = np.empty([len(df), 12, n_points_resample], dtype='float32')
-    print("   Start")
-    for i, filename in enumerate(df["filename"]):
-        if i % 100 == 0:
-            print(f'\r   Processing file number {i + 1}', end='\r')
-        d = np.load(filename).astype('float32').swapaxes(0, 1)
-        ecg_data[i, :, :] = resample(d, n_points_resample, axis=1).astype('float32')
-    # Filtering the signal
-    print("\n   filtering the signal")
-    ecg_data = filter_ecgs(ecg_data, fs=freq_resample, low_cut=config["low_cut"], high_cut=config["high_cut"])
+    print("   Loading, resampling and filtering the signals")
+    ecg_data = load_signals(df["filename"], config)
 
     # Save ECGs, labels and the description of each row
     print(f'   Saving data to {out_path}')
     os.makedirs(out_path, exist_ok=True)
-    np.save(join(out_path, 'ecg_data'), ecg_data)
+    save_signals(join(out_path, 'ecg_data.npy'), ecg_data, config["save_dtype"])
     np.save(join(out_path, 'labels'), df["FA"].to_numpy(dtype=float))
     records = pd.DataFrame({'exam_id': df["ExamID"].astype(int), 'label': df["FA"].astype(int),
                             'pat_id': df[PATIENT_COL], 'fup_days': df["duration"]})

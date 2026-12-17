@@ -4,7 +4,9 @@ output_path: 'data/prediction'
 
 n_samples: null  # number of ECGs to extract, stratified by label and grouped by patient (null: all)
 min_fup_days: 1825  # no-AF ECGs with a shorter follow-up are removed
+signal_scale: 0.001  # factor to convert the stored signals to mV (0.001: int16 files in uV, 1: files in mV)
 freq_resampling: 250  # Hz
 low_cut: 0.67  # low frequency of the passband filter, in Hz
 high_cut: 100  # high frequency of the passband filter, in Hz
+save_dtype: 'float16'  # type of the saved signals (float16 or float32)
 random_seed: 42
