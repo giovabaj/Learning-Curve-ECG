@@ -153,7 +153,8 @@ def main():
             # -- TRAIN --
             model = train_model(model, train_loader, val_loader, loss, optimizer, device, scheduler=lr_sched,
                                 num_epochs=config["n_epochs"], path_res=path_results_rep, patience=config["patience"],
-                                min_train_auc=config.get("min_train_auc", 0.0))
+                                min_train_auc=config.get("min_train_auc", 0.0),
+                                patience_rules=config.get("patience_rules"))
             # -- TEST --
             predictions, labels_test = model_predictions(model, device, test_loader)
             # save test predictions, with the row of each ECG in the records file

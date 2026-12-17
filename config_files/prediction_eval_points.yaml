@@ -6,9 +6,10 @@ output_path: 'results/prediction/eval_points/'
 
 lr: 0.01
 patience: 100
-min_train_auc: 0.8  # early stopping starts once the training AUC reaches this value
-n_epochs: 1000
-n_reps: 10
+patience_rules: {0.65: 50, 0.70: 30, 0.76: 15, 0.81: 10}  # validation AUC: patience used once it is exceeded
+min_train_auc: 0.7  # early stopping starts once the training AUC reaches this value
+n_epochs: 300
+n_reps: 5
 val_frac: 0.3
 augment: True
 std_augm: 0.0002
@@ -18,4 +19,4 @@ p_dropout: 0.3
 random_seed: 42
 
 n_samples: null
-sizes: [10000, 20000, 50000, 100000, 200000]
+sizes: [10000, 13900, 19500, 27100, 37900, 52800, 73700, 102800, 143400, 200000]

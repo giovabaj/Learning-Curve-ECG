@@ -6,9 +6,10 @@ output_path: 'results/prediction/train_points/'
 
 lr: 0.01
 patience: 100
-min_train_auc: 0.8  # early stopping starts once the training AUC reaches this value
-n_epochs: 1000
-n_reps: 100
+patience_rules: {0.65: 50, 0.70: 30, 0.76: 15, 0.81: 10}  # validation AUC: patience used once it is exceeded
+min_train_auc: 0.7  # early stopping starts once the training AUC reaches this value
+n_epochs: 300
+n_reps: 50
 val_frac: 0.3
 augment: True
 std_augm: 0.0002

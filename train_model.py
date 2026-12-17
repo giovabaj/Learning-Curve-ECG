@@ -69,7 +69,8 @@ def validation_single_epoch(model: nn.Module, validation_loader: DataLoader, los
 
 def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: DataLoader, loss: nn.Module,
                 optimizer: Optimizer, device: str, scheduler: LRScheduler = None, num_epochs: int = 50,
-                path_res: str = 'train_out/', patience: int = 5, min_train_auc: float = 0.0):
+                path_res: str = 'train_out/', patience: int = 5, min_train_auc: float = 0.0,
+                patience_rules: dict = None):
     """
     Trains a model over multiple epochs with early stopping and optional learning rate scheduling.
     :param model: The model to be trained.
@@ -85,8 +86,11 @@ def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: D
     :param min_train_auc: Early stopping (checkpoint selection and patience) starts at the first epoch with a
         training AUC of at least this value, so that a model that has not learned the training set yet cannot be
         selected. If it is never reached, the model of the last epoch is used. Defaults to 0 (always active).
+    :param patience_rules: Dictionary {validation AUC: patience}. When the validation AUC of an epoch exceeds one of the
+        values, the patience is reduced to the corresponding number of epochs. Defaults to {0.9: 50}.
     :return: The trained model with the best validation performance (nn.Module).
     """
+    patience_rules = {0.9: 50} if patience_rules is None else patience_rules
     model.to(device)
     # initialize arrays
     train_losses = np.ones(num_epochs) * np.inf
@@ -107,9 +111,10 @@ def train_model(model: nn.Module, train_loader: DataLoader, validation_loader: D
             print(f"Training AUC >= {min_train_auc}: early stopping active")
         if early_stopping_active:
             early_stopper(-validation_auc[i], model)
-        if validation_auc[i] > 0.9 and early_stopper.patience > 50:
-            print("Patience set to 50")
-            early_stopper.patience = 50
+        new_patience = min([p for auc, p in patience_rules.items() if validation_auc[i] > auc], default=patience)
+        if new_patience < early_stopper.patience:
+            print(f"Patience set to {new_patience}")
+            early_stopper.patience = new_patience
         if early_stopper.early_stop:
             print("Early stopping")
             break
