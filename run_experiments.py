@@ -4,12 +4,14 @@ Runs all the experiments of a task, one config file after the other.
 Example: python run_experiments.py --task prediction --smoke_test   (short test, to be run first)
          python run_experiments.py --task prediction                (full runs; if stopped, the same command resumes them)
          python run_experiments.py --task prediction --stop_at "2026-12-18 07:30"   (stops at the given time)
+         python run_experiments.py --task prediction --start_at "2026-12-18 16:00" --stop_at "2026-12-21 07:30"
 """
 import argparse
 import os
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime
 from os.path import join
 
@@ -60,10 +62,16 @@ def main():
     parser = argparse.ArgumentParser(description='Experiments of a task')
     parser.add_argument('--task', choices=list(CONFIGS), required=True)
     parser.add_argument('--smoke_test', action='store_true', help='Run only a short test of the extreme sizes')
+    parser.add_argument('--start_at', type=datetime.fromisoformat, help='Time to start the runs, as "YYYY-MM-DD HH:MM"')
     parser.add_argument('--stop_at', type=datetime.fromisoformat, help='Time to stop the runs, as "YYYY-MM-DD HH:MM"')
     args = parser.parse_args()
     if args.stop_at and args.stop_at <= datetime.now():
         parser.error("--stop_at is in the past")
+    if args.start_at and args.stop_at and args.start_at >= args.stop_at:
+        parser.error("--start_at must be before --stop_at")
+    if args.start_at and args.start_at > datetime.now():
+        print(f"Waiting until {args.start_at:%Y-%m-%d %H:%M}...", flush=True)
+        time.sleep((args.start_at - datetime.now()).total_seconds())
     if args.smoke_test:
         smoke_test(args.task)
     else:
